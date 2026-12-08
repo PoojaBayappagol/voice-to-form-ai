@@ -9,22 +9,28 @@ export async function processVoice(req, res) {
     if (!req.file) {
       return res.status(400).json({
         success: false,
-        message: "Audio file is required"
+        message: "Audio file is required."
       });
     }
 
-    // 1. Convert audio into text
+    console.log("STEP 1: Transcribing audio...");
+
     const transcript = await transcribeAudio(req.file);
 
     if (!transcript || !transcript.trim()) {
       return res.status(400).json({
         success: false,
-        message: "No speech detected"
+        message: "No speech detected."
       });
     }
 
-    // 2. Extract dynamic fields
+    console.log("STEP 1: Transcription completed.");
+
+    console.log("STEP 2: Translating and extracting fields...");
+
     const formData = await extractFormData(transcript);
+
+    console.log("STEP 2: Extraction completed.");
 
     return res.status(200).json({
       success: true,
@@ -33,11 +39,14 @@ export async function processVoice(req, res) {
     });
 
   } catch (error) {
-    console.error("Voice processing error:", error);
+    console.error("VOICE PROCESSING ERROR:", error);
 
     return res.status(500).json({
       success: false,
-      message: "Voice processing failed"
+      message:
+        process.env.NODE_ENV === "production"
+          ? "Voice processing failed."
+          : error.message
     });
   }
 }

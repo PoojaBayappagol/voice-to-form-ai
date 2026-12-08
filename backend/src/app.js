@@ -1,7 +1,7 @@
-
 import express from "express";
 import cors from "cors";
 import voiceRoutes from "./routes/voiceRoutes.js";
+import formRoutes from "./routes/formRoutes.js";
 
 const app = express();
 
@@ -19,5 +19,6 @@ app.get("/api/health", (req, res) => {
 });
 
 app.use("/api/voice", voiceRoutes);
+app.use("/api/forms", formRoutes);
 
 export default app;

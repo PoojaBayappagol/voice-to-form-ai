@@ -1,132 +1,142 @@
 
-import { useRef, useState } from "react";
-import { Mic, Square, LoaderCircle } from "lucide-react";
-import { processVoice } from "../services/voiceService";
+import { useState, useRef } from "react";
+import { generateForm } from "../services/voiceService";
 
 function VoiceRecorder({ onDataReceived }) {
-  const mediaRecorderRef = useRef(null);
-  const chunksRef = useRef([]);
-
   const [recording, setRecording] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [language, setLanguage] = useState("en-IN");
+  const [transcript, setTranscript] = useState("");
   const [error, setError] = useState("");
 
-  async function startRecording() {
-    try {
-      setError("");
+  const recognitionRef = useRef(null);
 
-      const stream =
-        await navigator.mediaDevices.getUserMedia({
-          audio: true
-        });
+  const startRecording = () => {
+    const SpeechRecognition =
+      window.SpeechRecognition ||
+      window.webkitSpeechRecognition;
 
-      const recorder = new MediaRecorder(stream);
+    if (!SpeechRecognition) {
+      setError("Speech recognition is not supported. Please use Chrome.");
+      return;
+    }
 
-      mediaRecorderRef.current = recorder;
-      chunksRef.current = [];
+    const recognition = new SpeechRecognition();
 
-      recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) {
-          chunksRef.current.push(event.data);
-        }
-      };
+    recognition.lang = language;
+    recognition.continuous = true;
+    recognition.interimResults = false;
 
-      recorder.onstop = async () => {
-        stream.getTracks().forEach(track => track.stop());
-
-        const audioBlob = new Blob(chunksRef.current, {
-          type: recorder.mimeType
-        });
-
-        if (audioBlob.size === 0) {
-          setError("No audio was recorded.");
-          setLoading(false);
-          return;
-        }
-
-        const extension = recorder.mimeType.includes("mp4")
-          ? "mp4"
-          : "webm";
-
-        const audioFile = new File(
-          [audioBlob],
-          `recording.${extension}`,
-          { type: recorder.mimeType }
-        );
-
-        try {
-          setLoading(true);
-
-          const result = await processVoice(audioFile);
-
-          onDataReceived(result);
-        } catch (err) {
-          setError(
-            err.response?.data?.message ||
-            "Unable to process your voice."
-          );
-        } finally {
-          setLoading(false);
-        }
-      };
-
-      recorder.start();
+    recognition.onstart = () => {
       setRecording(true);
+      setError("");
+      setTranscript("");
+    };
 
-    } catch (err) {
-      setError("Please allow microphone access.");
-    }
-  }
+    recognition.onresult = (event) => {
+      let text = "";
 
-  function stopRecording() {
-    const recorder = mediaRecorderRef.current;
+      for (
+        let i = event.resultIndex;
+        i < event.results.length;
+        i++
+      ) {
+        if (event.results[i].isFinal) {
+          text += event.results[i][0].transcript + " ";
+        }
+      }
 
-    if (recorder && recorder.state === "recording") {
-      recorder.stop();
+      if (text) {
+        setTranscript((previous) => previous + text);
+      }
+    };
+
+    recognition.onerror = (event) => {
+      setError("Speech recognition error: " + event.error);
       setRecording(false);
-      setLoading(true);
-    }
+    };
+
+    recognition.onend = () => {
+      setRecording(false);
+    };
+
+    recognitionRef.current = recognition;
+    recognition.start();
+  };
+
+  const stopRecording = () => {
+    recognitionRef.current?.stop();
+  };
+
+  const processTranscript = async () => {
+  if (!transcript.trim()) {
+    setError("Please record your voice first.");
+    return;
   }
 
-  function handleClick() {
-    if (recording) {
-      stopRecording();
-    } else if (!loading) {
-      startRecording();
-    }
+  try {
+    setError("");
+
+    const result = await generateForm(transcript);
+
+    onDataReceived({
+      transcript: result.transcript,
+      data: {
+        language,
+        translatedText: "",
+        fields: result.fields
+      }
+    });
+
+  } catch (error) {
+    setError(
+      error.response?.data?.message ||
+      "Unable to generate form. Please try again."
+    );
   }
+};
 
   return (
     <div className="voice-recorder">
-      <button
-        className={`mic-button ${recording ? "recording" : ""}`}
-        onClick={handleClick}
-        disabled={loading}
+
+      <label>Select Language</label>
+
+      <select
+        value={language}
+        onChange={(e) => setLanguage(e.target.value)}
+        disabled={recording}
       >
-        {loading ? (
-          <LoaderCircle className="spin" />
-        ) : recording ? (
-          <Square />
+        <option value="en-IN">English</option>
+        <option value="hi-IN">Hindi</option>
+        <option value="kn-IN">Kannada</option>
+      </select>
+
+      <div>
+        {!recording ? (
+          <button onClick={startRecording}>
+            Start Recording
+          </button>
         ) : (
-          <Mic />
+          <button onClick={stopRecording}>
+            Stop Recording
+          </button>
         )}
+      </div>
 
-        {loading
-          ? "Processing..."
-          : recording
-          ? "Stop recording"
-          : "Start speaking"}
-      </button>
+      {recording && <p>Listening...</p>}
 
-      {recording && (
-        <p className="status">
-          Listening... Speak your information.
-        </p>
+      {error && <p>{error}</p>}
+
+      {transcript && (
+        <div>
+          <h3>Recognized Speech</h3>
+          <p>{transcript}</p>
+
+          <button onClick={processTranscript}>
+            Process Voice
+          </button>
+        </div>
       )}
 
-      {error && (
-        <p className="error">{error}</p>
-      )}
     </div>
   );
 }
